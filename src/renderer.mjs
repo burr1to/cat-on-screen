@@ -1,3 +1,4 @@
+import { createFrameGate } from "./frame-gate.mjs";
 import { CatEngine, createSeededRandom } from "./cat-engine.mjs";
 import { createSprite, SPRITE_WIDTH, SPRITE_HEIGHT, SCALE } from "./cat-sprite.mjs";
 
@@ -37,13 +38,10 @@ let pointerStart = null;
 let scale = SCALE;
 let shownSpeech = null;
 
-// Everything that touches the DOM or a canvas runs at this rate rather than at
-// the display's refresh rate. Nothing can appear faster than this anyway: the
-// quickest sprite animation is 11 frames a second. Linux's native window path is
-// also capped at 30 moves a second. The stationary Windows stage updates Kairo's
-// transform separately at display rate without redrawing unchanged canvas art.
-const RENDER_INTERVAL_MS = 1000 / 30;
-let lastRenderAt = -Infinity;
+// Cap all visual writes, including transforms on the Windows transparent stage.
+// Preserving the fractional interval avoids 30 FPS becoming 24 FPS at 144 Hz.
+const shouldRender = createFrameGate(30);
+let renderedFrames = 0;
 let lastWindowPosition = null;
 
 // What the DOM was last told. Writing an identical value still invalidates style
@@ -210,25 +208,16 @@ function updateView(now) {
   // it is the painting below that is capped.
   engine.step(elapsed, now);
 
-  // A stationary Windows overlay can follow the display refresh rate without a
-  // native window move or IPC round trip. Canvas frames remain capped below;
-  // these writes are gated by rounded pixel positions.
-  if (stage.full) {
-    layOutCat();
-    if (engine.speech) updateBubble();
-    syncMousePassthrough();
-  }
-
-  // The tolerance keeps a 30Hz screen from dropping every other frame to jitter.
-  if (now - lastRenderAt >= RENDER_INTERVAL_MS - 1) {
-    lastRenderAt = now;
+  if (shouldRender(now)) {
     draw(now);
+    syncMousePassthrough();
   }
 
   window.requestAnimationFrame(updateView);
 }
 
 function draw(now) {
+  renderedFrames++;
   if (engine.state !== lastState) {
     catElement.dataset.state = engine.state;
     stateLabel.textContent = engine.state;
@@ -440,7 +429,8 @@ window.__KAIRO_TEST__ = {
       // engine booted.
       phrases: engine.speechConfig.phrases.length,
       speaking: engine.speech?.text ?? null,
-      stationaryOverlay: stage.full
+      stationaryOverlay: stage.full,
+      renderedFrames
     };
   }
 };

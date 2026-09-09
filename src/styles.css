@@ -146,6 +146,8 @@ body.preview .preview-scene {
   outline: none;
   background: transparent;
   cursor: grab;
+  will-change: transform;
+  contain: layout style;
   -webkit-tap-highlight-color: transparent;
 }
 

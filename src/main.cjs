@@ -19,7 +19,7 @@ const usesStationaryOverlay =
   !isCaptureMode &&
   (process.platform === "win32" || process.argv.includes("--stationary-overlay"));
 
-if (isAutomatedTest) {
+if (isAutomatedTest && process.platform !== "win32") {
   app.disableHardwareAcceleration();
 }
 
@@ -323,6 +323,16 @@ function createCatWindow() {
         if (usesStationaryOverlay) {
           sendCommand("jump");
           await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        const sample = await catWindow.webContents.executeJavaScript(`(async () => {
+          const before = window.__KAIRO_TEST__.snapshot();
+          const start = performance.now();
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          const after = window.__KAIRO_TEST__.snapshot();
+          return { frames: after.renderedFrames - before.renderedFrames, elapsed: performance.now() - start };
+        })()`);
+        if (sample.frames < 5 || sample.frames > sample.elapsed * 0.031 + 2) {
+          throw new Error(`Unexpected render cadence: ${JSON.stringify(sample)}`);
         }
         const snapshot = await catWindow.webContents.executeJavaScript(
           "window.__KAIRO_TEST__.snapshot()"
@@ -695,9 +705,12 @@ if (!hasSingleInstanceLock) {
     isAlwaysOnTop = store.get().alwaysOnTop;
     updater = createUpdater({
       app,
-      onStatus: () => {
+      onStatus: (status) => {
         // Keep the tray label and any open settings panel in step.
         updateTrayMenu();
+        if (status.state === "ready" && process.platform === "win32") {
+          tray?.displayBalloon({ title: "Kairo update ready", content: status.message });
+        }
         settingsWindow?.webContents.send("cat:settings", settingsPayload());
       }
     });
@@ -709,3 +722,5 @@ if (!hasSingleInstanceLock) {
 app.on("window-all-closed", () => {
   if (isAutomatedTest || process.platform !== "darwin") app.quit();
 });
+
+app.on("before-quit", () => updater?.stop());

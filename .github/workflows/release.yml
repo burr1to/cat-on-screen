@@ -19,34 +19,21 @@ permissions:
   contents: write
 
 jobs:
-  targets:
-    name: Select release targets
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.targets.outputs.matrix }}
-
-    steps:
-      - name: Select platforms for this tag
-        id: targets
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          if [ "$TAG" = "v0.2.1" ]; then
-            echo 'matrix={"include":[{"os":"windows-latest","label":"Windows x64","script":"dist:windows"}]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'matrix={"include":[{"os":"windows-latest","label":"Windows x64","script":"dist:windows"},{"os":"ubuntu-latest","label":"Linux x86_64","script":"dist:linux"}]}' >> "$GITHUB_OUTPUT"
-          fi
-
   build:
     name: Build ${{ matrix.label }}
-    needs: targets
     runs-on: ${{ matrix.os }}
     strategy:
-      # One platform failing should not hide whether the other one built.
       fail-fast: false
-      # v0.2.1 is deliberately Windows-only. Later ordinary version tags keep
-      # the normal two-platform matrix selected by the targets job above.
-      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64
+            platform: windows
+            script: dist:windows
+          - os: ubuntu-latest
+            label: Linux x86_64
+            platform: linux
+            script: dist:linux
 
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +46,12 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Verify release tag
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: node -e 'if (process.env.TAG !== "v" + require("./package.json").version) process.exit(1)'
 
       # A tag should not be able to ship a build whose behaviour tests fail.
       - name: Behaviour tests
@@ -77,6 +70,9 @@ jobs:
       # with the publish job below. Building and publishing stay separate.
       - name: Build
         run: npm run ${{ matrix.script }} -- --publish never
+
+      - name: Verify update metadata and binaries
+        run: node scripts/verify-release.cjs release ${{ matrix.platform }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -99,10 +95,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Verify complete update channel
+        run: node scripts/verify-release.cjs dist all
 
       - name: Attach binaries to the release
         env:
@@ -120,5 +127,5 @@ jobs:
           else
             gh release create "$TAG" dist/* \
               --title "Kairo $TAG" \
-              --generate-notes
+              --notes-file RELEASE_NOTES.md --latest
           fi

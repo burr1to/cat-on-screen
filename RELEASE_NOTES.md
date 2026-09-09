@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.2.2 — 9 September 2026
+
+- Cap Windows overlay transforms and speech movement at 30 FPS, including on
+  high-refresh displays, to reduce transparent-window compositing work.
+- Keep downloaded updates ready until installation, avoid duplicate update
+  timers and overlapping downloads, and reopen Kairo after an update restart.
+- Restore Linux update metadata by releasing Windows and Linux together.
+  Release builds now verify update versions, file sizes and SHA-512 checksums.
+- Run the native Windows overlay check with hardware acceleration enabled.
+
+Windows automatic updates require the Setup installer. Portable EXEs cannot
+update themselves. A downloaded update installs when Kairo quits; use
+“Restart to finish updating” in the tray to apply it immediately.
+
 ## 0.2.1 — 2 August 2026
 
 ### Fixed

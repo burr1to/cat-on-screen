@@ -21,11 +21,18 @@ function unsupportedReason({ isPackaged, env = process.env }) {
   return null;
 }
 
-function createUpdater({ app, onStatus = () => {} }) {
+function createUpdater({
+  app,
+  onStatus = () => {},
+  loadUpdater = () => require("electron-updater").autoUpdater,
+  timers = globalThis
+}) {
   const reason = unsupportedReason({ isPackaged: app.isPackaged });
 
   let autoUpdater = null;
   let timer = null;
+  let firstCheckTimer = null;
+  let checking = false;
   let enabled = true;
   let status = reason
     ? { state: "unsupported", message: reason }
@@ -40,7 +47,7 @@ function createUpdater({ app, onStatus = () => {} }) {
     if (autoUpdater || reason) return autoUpdater;
 
     // Required lazily: pulling it in during development would be dead weight.
-    ({ autoUpdater } = require("electron-updater"));
+    autoUpdater = loadUpdater();
 
     autoUpdater.autoDownload = true;
     // Applied on quit rather than interrupting whatever the user is doing.
@@ -83,13 +90,18 @@ function createUpdater({ app, onStatus = () => {} }) {
     }
 
     if (!enabled && silent) return false;
+    // A subsequent poll must not hide a downloaded update or start a second download.
+    if (checking || status.state === "downloading" || status.state === "ready") return false;
 
+    checking = true;
     try {
       await load().checkForUpdates();
       return true;
     } catch (error) {
       publish({ state: "error", message: `Could not check for updates: ${error.message}` });
       return false;
+    } finally {
+      checking = false;
     }
   }
 
@@ -104,13 +116,20 @@ function createUpdater({ app, onStatus = () => {} }) {
 
     // Called whenever the setting changes, including at startup.
     setEnabled(next) {
-      enabled = Boolean(next);
-      if (timer) clearInterval(timer);
+      const nextEnabled = Boolean(next);
+      if (nextEnabled === enabled && (timer || !nextEnabled)) return;
+      enabled = nextEnabled;
+      if (timer) timers.clearInterval(timer);
+      if (firstCheckTimer) timers.clearTimeout(firstCheckTimer);
       timer = null;
+      firstCheckTimer = null;
       if (!enabled || reason) return;
 
-      timer = setInterval(() => check({ silent: true }), CHECK_INTERVAL_MS);
-      setTimeout(() => check({ silent: true }), FIRST_CHECK_DELAY_MS);
+      timer = timers.setInterval(() => check({ silent: true }), CHECK_INTERVAL_MS);
+      firstCheckTimer = timers.setTimeout(() => {
+        firstCheckTimer = null;
+        check({ silent: true });
+      }, FIRST_CHECK_DELAY_MS);
     },
 
     // From the tray, so it reports back even when automatic checks are off.
@@ -120,13 +139,16 @@ function createUpdater({ app, onStatus = () => {} }) {
 
     installNow() {
       if (reason || status.state !== "ready") return false;
-      load().quitAndInstall();
+      load().quitAndInstall(false, true);
       return true;
     },
 
     stop() {
-      if (timer) clearInterval(timer);
+      enabled = false;
+      if (timer) timers.clearInterval(timer);
+      if (firstCheckTimer) timers.clearTimeout(firstCheckTimer);
       timer = null;
+      firstCheckTimer = null;
     }
   };
 }
