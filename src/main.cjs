@@ -611,6 +611,9 @@ function updateTrayMenu() {
         isAlwaysOnTop = menuItem.checked;
         catWindow?.setAlwaysOnTop(isAlwaysOnTop, "floating");
         store?.update({ alwaysOnTop: isAlwaysOnTop });
+        // Only the settings window: publishSettings would also reconfigure the
+        // cat's speech, and have him pipe up within seconds of a menu click.
+        settingsWindow?.webContents.send("cat:settings", settingsPayload());
         updateTrayMenu();
       }
     },

@@ -25,6 +25,7 @@
   report.
 - Electron's spellchecker is turned off, so no Hunspell dictionaries are
   downloaded or loaded.
+- Toggling "Always on top" from the tray now updates an open Settings window.
 
 ### Changed
 
