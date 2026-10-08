@@ -1,6 +1,12 @@
-import { createFrameGate } from "./frame-gate.mjs";
+import { createFrameLoop } from "./frame-loop.mjs";
 import { CatEngine, createSeededRandom } from "./cat-engine.mjs";
-import { createSprite, SPRITE_WIDTH, SPRITE_HEIGHT, SCALE } from "./cat-sprite.mjs";
+import {
+  createSprite,
+  nextChangeAt as nextSpriteChangeAt,
+  SPRITE_WIDTH,
+  SPRITE_HEIGHT,
+  SCALE
+} from "./cat-sprite.mjs";
 
 const parameters = new URLSearchParams(window.location.search);
 const isPreview = parameters.get("preview") === "1";
@@ -38,9 +44,6 @@ let pointerStart = null;
 let scale = SCALE;
 let shownSpeech = null;
 
-// Cap all visual writes, including transforms on the Windows transparent stage.
-// Preserving the fractional interval avoids 30 FPS becoming 24 FPS at 144 Hz.
-const shouldRender = createFrameGate(30);
 let renderedFrames = 0;
 let lastWindowPosition = null;
 
@@ -200,21 +203,22 @@ function updateBubble() {
   lastBubbleTransform = transform;
 }
 
-function updateView(now) {
-  const elapsed = (now - previousTime) / 1000;
-  previousTime = now;
-
-  // The simulation is cheap and stays on every frame, so physics is unchanged;
-  // it is the painting below that is capped.
-  engine.step(elapsed, now);
-
-  if (shouldRender(now)) {
+// Cap all visual writes, including transforms on the Windows transparent stage,
+// at 30 FPS -- and skip frames entirely while nothing would change. Anything
+// outside the loop that changes what should be on screen calls wake().
+const { wake } = createFrameLoop({
+  fps: 30,
+  render(now) {
+    const elapsed = (now - previousTime) / 1000;
+    previousTime = now;
+    engine.advance(elapsed, now);
     draw(now);
     syncMousePassthrough();
-  }
 
-  window.requestAnimationFrame(updateView);
-}
+    if (engine.isMoving) return now;
+    return Math.min(engine.nextEventAt(), nextSpriteChangeAt(engine.state, now));
+  }
+});
 
 function draw(now) {
   renderedFrames++;
@@ -328,6 +332,7 @@ catElement.addEventListener("pointerdown", (event) => {
   };
   catElement.setPointerCapture(event.pointerId);
   event.preventDefault();
+  wake();
 });
 
 catElement.addEventListener("pointermove", (event) => {
@@ -338,6 +343,7 @@ catElement.addEventListener("pointermove", (event) => {
     y: dragGrab.stage.y + (event.clientY - dragGrab.client.y) * DRAG_GAIN
   };
   engine.dragTo(dragPointer.x, dragPointer.y, performance.now());
+  wake();
 });
 
 function finishPointer(event) {
@@ -357,6 +363,7 @@ function finishPointer(event) {
     lastMousePoint = { x: event.clientX, y: event.clientY };
     syncMousePassthrough();
   }
+  wake();
 }
 
 catElement.addEventListener("pointerup", finishPointer);
@@ -366,12 +373,14 @@ catElement.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     engine.pet(performance.now());
     event.preventDefault();
+    wake();
   }
 });
 
 window.addEventListener("resize", () => {
   bubbleSize = null;
   layOutCat();
+  wake();
 });
 
 window.desktopPet?.onStage((next) => {
@@ -385,6 +394,7 @@ window.desktopPet?.onStage((next) => {
   bubbleSize = null;
   engine.setViewport(stage.world.width, stage.world.height);
   layOutCat();
+  wake();
 });
 
 window.desktopPet?.onSettings((settings) => {
@@ -398,6 +408,7 @@ window.desktopPet?.onSettings((settings) => {
     },
     performance.now()
   );
+  wake();
 });
 
 window.desktopPet?.onCommand(({ command }) => {
@@ -407,10 +418,14 @@ window.desktopPet?.onCommand(({ command }) => {
   if (command === "resume") engine.resume(now);
   if (command === "reset") engine.reset(now);
   if (command === "jump") engine.jump(now);
+  wake();
 });
 
 window.__KAIRO_TEST__ = {
   engine,
+  // Call after changing the engine directly, as the frame loop only wakes for
+  // input and messages from the main process.
+  wake,
   get stage() {
     return stage;
   },
@@ -436,4 +451,4 @@ window.__KAIRO_TEST__ = {
 };
 
 layOutCat();
-window.requestAnimationFrame(updateView);
+wake();

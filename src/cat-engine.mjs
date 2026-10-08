@@ -17,6 +17,15 @@ const DEFAULTS = Object.freeze({
   speechHoldMs: 3800
 });
 
+// The longest single physics step. He is drawn, and so stepped, only 30 times
+// a second, so each frame is split into steps of at most this length and a jump
+// or throw arcs the same however often the screen is updated.
+const PHYSICS_STEP = 1 / 120;
+
+// More time than this between frames (a suspended laptop, a hidden window) is
+// dropped rather than simulated, so he never teleports on resume.
+const MAX_FRAME_SECONDS = 0.05;
+
 export class CatEngine {
   constructor({ width, height, random = Math.random, now = 0, options = {} }) {
     this.options = { ...DEFAULTS, ...options };
@@ -217,8 +226,40 @@ export class CatEngine {
     this.nextDecisionAt = now + 1100;
   }
 
+  // Whether his position changes from one step to the next. Only then does the
+  // screen need a steady frame rate; otherwise it can wait for nextEventAt or
+  // the next pose of his animation.
+  get isMoving() {
+    if (this.paused) return false;
+    return this.dragging || !this.onGround || this.state === "walk" || this.state === "run";
+  }
+
+  // When stepping next changes something while he is not moving: a new
+  // behaviour, or a speech bubble appearing or expiring. Infinity if nothing is
+  // due until he is interacted with.
+  nextEventAt() {
+    // Nothing new is said until the current bubble goes.
+    let at = this.speech ? this.speech.until : this.nextSpeechAt;
+    if (!this.paused && !this.dragging) {
+      // Being happy holds off the next decision, however early it is due.
+      at = Math.min(at, Math.max(this.nextDecisionAt, this.happyUntil));
+    }
+    return at;
+  }
+
+  // Advances by one rendered frame of any length.
+  advance(seconds, now) {
+    const total = clamp(seconds, 0, MAX_FRAME_SECONDS);
+    const steps = Math.max(1, Math.ceil(total / PHYSICS_STEP - 1e-9));
+    const dt = total / steps;
+
+    for (let index = steps - 1; index >= 0; index -= 1) {
+      this.step(dt, now - index * dt * 1000);
+    }
+  }
+
   step(seconds, now) {
-    const dt = clamp(seconds, 0, 0.05);
+    const dt = clamp(seconds, 0, MAX_FRAME_SECONDS);
     this.updateSpeech(now);
     if (this.paused || this.dragging || dt === 0) return;
 

@@ -241,3 +241,74 @@ test("landing hard earns a shake-off, landing gently does not", () => {
   }
   assert.equal(jumper.state, "idle", "a plain jump should not end in a shake");
 });
+
+test("a jump arcs the same however rarely frames are drawn", () => {
+  function apex(fps) {
+    const engine = new CatEngine({ width: 1920, height: 1040, random: () => 0.5 });
+    engine.jump(0);
+    let highest = engine.y;
+    for (let frame = 1; frame < fps * 3 && !engine.onGround; frame += 1) {
+      engine.advance(1 / fps, frame * (1000 / fps));
+      highest = Math.min(highest, engine.y);
+    }
+    return engine.groundY - highest;
+  }
+
+  const smooth = apex(240);
+  assert.ok(Math.abs(apex(30) - smooth) < 1.5, `${apex(30)}px at 30 FPS, ${smooth}px at 240`);
+  assert.ok(Math.abs(apex(60) - smooth) < 1.5, `${apex(60)}px at 60 FPS, ${smooth}px at 240`);
+});
+
+test("only walking, running, falling and being dragged count as moving", () => {
+  const engine = new CatEngine({ width: 900, height: 600, random: () => 0.5 });
+
+  for (const state of ["idle", "sit", "sleep", "loaf", "happy", "shake"]) {
+    engine.state = state;
+    assert.equal(engine.isMoving, false, `${state} should not need a steady frame rate`);
+  }
+  for (const state of ["walk", "run"]) {
+    engine.state = state;
+    assert.equal(engine.isMoving, true, `${state} should`);
+  }
+
+  engine.state = "idle";
+  engine.jump(0);
+  assert.equal(engine.isMoving, true, "in the air");
+
+  engine.pause();
+  assert.equal(engine.isMoving, false, "paused, even in the air");
+
+  engine.resume(0);
+  engine.beginDrag(engine.x, engine.y, 0);
+  assert.equal(engine.isMoving, true, "being dragged");
+});
+
+test("a still cat's next event is his next decision or speech, whichever is first", () => {
+  const engine = new CatEngine({ width: 900, height: 600, random: () => 0.5 });
+  engine.state = "sit";
+  engine.nextDecisionAt = 5000;
+  assert.equal(engine.nextEventAt(), 5000);
+
+  engine.configureSpeech({ enabled: true, gapSeconds: 60, phrases: ["Meow"] }, 0);
+  assert.equal(engine.nextEventAt(), 4000);
+
+  engine.say("Meow", 4000);
+  assert.equal(engine.nextEventAt(), 5000);
+  engine.nextDecisionAt = 9000;
+  assert.equal(engine.nextEventAt(), engine.speech.until);
+
+  // A next line due mid-sentence (a longer hold, or a setting changed while he
+  // talks) waits for this one to finish, so it is not an event before then.
+  engine.nextSpeechAt = engine.speech.until - 1000;
+  assert.equal(engine.nextEventAt(), engine.speech.until);
+
+  // Paused, he decides nothing, but a bubble still has to go away.
+  engine.pause();
+  assert.equal(engine.nextEventAt(), engine.speech.until);
+
+  // Happiness holds off a decision that is already due.
+  const happy = new CatEngine({ width: 900, height: 600, random: () => 0.5 });
+  happy.pet(1000);
+  happy.nextDecisionAt = 0;
+  assert.equal(happy.nextEventAt(), happy.happyUntil);
+});

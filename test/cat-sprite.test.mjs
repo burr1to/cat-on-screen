@@ -3,6 +3,8 @@ import test from "node:test";
 
 import { CatEngine } from "../src/cat-engine.mjs";
 import {
+  nextChangeAt,
+  EMOTE_FPS,
   SPRITE_DATA,
   SPRITE_WIDTH,
   SPRITE_HEIGHT,
@@ -127,5 +129,29 @@ test("each engine state has an animation, and the cat always reaches the floor",
       ...POSES[name].map(([part, , y]) => y + PARTS[part].length)
     );
     assert.equal(lowest, CAT_ROWS, `pose ${name} does not rest on the floor`);
+  }
+});
+
+test("the next change is exactly when the pose next changes", () => {
+  for (const [state, animation] of Object.entries(ANIMATIONS)) {
+    for (const now of [0, 123.4, 999.9, 4321, 60_000.5]) {
+      const next = nextChangeAt(state, now);
+
+      if (animation.poses.length === 1 && !EMOTES[state]) {
+        assert.equal(next, Infinity, `${state} never changes on its own`);
+        continue;
+      }
+
+      assert.ok(next > now, `${state} at ${now} is due in the past`);
+      if (EMOTES[state]) {
+        assert.ok(next - now <= 1000 / EMOTE_FPS + 1e-9, `${state} needs its emote animated`);
+        continue;
+      }
+
+      // Nothing is missed before the wake-up, and it is not wasted.
+      const index = Math.floor((now / 1000) * animation.fps);
+      assert.equal(Math.floor(((next - 2) / 1000) * animation.fps), index, `${state} woke early`);
+      assert.equal(Math.floor((next / 1000) * animation.fps), index + 1, `${state} woke late`);
+    }
   }
 });

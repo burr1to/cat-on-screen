@@ -1,5 +1,37 @@
 # Release notes
 
+## Unreleased
+
+### Fixed
+
+- Kairo now costs almost nothing while he is not moving. He spends over half
+  his time sitting, napping, loafing or paused, and the overlay still woke on
+  every display refresh and drew 30 identical frames a second throughout.
+  Now it sleeps until his next pose or decision: about one frame a second
+  while he sits, and 15 while floating Zs or hearts are up. Measured under
+  Xvfb at 60 Hz, a sitting or paused Kairo uses roughly a tenth of the
+  processor time he did, and a napping one about half. On high-refresh
+  displays the saving is larger, since the old cost grew with the refresh
+  rate and the new one does not.
+- Walking, running, jumping and dragging are unchanged: still locked to the
+  display and capped at 30 FPS.
+- Physics is now stepped in fixed slices, so jumps and throws arc the same
+  however often the screen is updated.
+- Dragging a slider in Settings used to rewrite the settings file, rebuild the
+  tray menu, re-apply "always on top" and re-measure the overlay on every
+  step. The file is now written once the slider settles (and always before
+  quitting), and the rest happens only when its own setting changes.
+- The tray menu is no longer rebuilt for every update download progress
+  report.
+- Electron's spellchecker is turned off, so no Hunspell dictionaries are
+  downloaded or loaded.
+
+### Changed
+
+- Installers and the AppImage ship only the English Chromium locale, about
+  46 MB less unpacked. Kairo has no translated interface, so nothing visible
+  changes.
+
 ## 0.2.2 — 9 September 2026
 
 - Cap Windows overlay transforms and speech movement at 30 FPS, including on

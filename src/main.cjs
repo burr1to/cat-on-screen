@@ -252,7 +252,10 @@ function createCatWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // On by default, and on Windows and Linux that means downloading and
+      // loading Hunspell dictionaries for a window with no text to check.
+      spellcheck: false
     }
   });
 
@@ -318,22 +321,36 @@ function createCatWindow() {
   if (isSmokeTest) {
     catWindow.webContents.once("did-finish-load", async () => {
       try {
+        const countFrames = (milliseconds) =>
+          catWindow.webContents.executeJavaScript(`(async () => {
+            const before = window.__KAIRO_TEST__.snapshot();
+            const start = performance.now();
+            await new Promise(resolve => setTimeout(resolve, ${milliseconds}));
+            const after = window.__KAIRO_TEST__.snapshot();
+            return { frames: after.renderedFrames - before.renderedFrames, elapsed: performance.now() - start };
+          })()`);
+
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const boundsBeforeMotion = catWindow.getBounds();
-        if (usesStationaryOverlay) {
-          sendCommand("jump");
-          await new Promise((resolve) => setTimeout(resolve, 250));
+
+        // In the air he must be drawn steadily, but never above 30 FPS.
+        sendCommand("jump");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const moving = await countFrames(700);
+        if (moving.frames < 5 || moving.frames > moving.elapsed * 0.031 + 2) {
+          throw new Error(`Unexpected render cadence while moving: ${JSON.stringify(moving)}`);
         }
-        const sample = await catWindow.webContents.executeJavaScript(`(async () => {
-          const before = window.__KAIRO_TEST__.snapshot();
-          const start = performance.now();
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          const after = window.__KAIRO_TEST__.snapshot();
-          return { frames: after.renderedFrames - before.renderedFrames, elapsed: performance.now() - start };
-        })()`);
-        if (sample.frames < 5 || sample.frames > sample.elapsed * 0.031 + 2) {
-          throw new Error(`Unexpected render cadence: ${JSON.stringify(sample)}`);
+
+        // Standing still he should cost next to nothing: only his slow idle
+        // animation and the occasional speech timer, not 30 identical frames.
+        sendCommand("pause");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const still = await countFrames(1000);
+        if (still.frames > 5) {
+          throw new Error(`Rendered while standing still: ${JSON.stringify(still)}`);
         }
+        sendCommand("resume");
+
         const snapshot = await catWindow.webContents.executeJavaScript(
           "window.__KAIRO_TEST__.snapshot()"
         );
@@ -392,19 +409,29 @@ function setLaunchesAtLogin(enabled) {
   }
 }
 
+// The stage depends only on these settings. Republishing it for any other
+// change is not free: the window is re-measured, and the renderer re-clamps
+// Kairo and cancels a shake he has coming.
+let publishedStageSettings = null;
+
+// Runs for every step a settings slider passes through, so anything that
+// touches the OS is done only when its own value changed.
 function publishSettings() {
-  const settings = {
-    ...store.get(),
-    launchAtLogin: launchesAtLogin(),
-    update: updater?.status ?? { state: "idle", message: "", version: app.getVersion() }
-  };
+  const settings = settingsPayload();
   catWindow?.webContents.send("cat:settings", settings);
   settingsWindow?.webContents.send("cat:settings", settings);
 
-  isAlwaysOnTop = settings.alwaysOnTop;
-  catWindow?.setAlwaysOnTop(isAlwaysOnTop, "floating");
+  if (settings.alwaysOnTop !== isAlwaysOnTop) {
+    isAlwaysOnTop = settings.alwaysOnTop;
+    catWindow?.setAlwaysOnTop(isAlwaysOnTop, "floating");
+  }
   updater?.setEnabled(settings.autoUpdate);
-  publishStage();
+
+  const stageSettings = `${settings.scale}|${settings.floorOffset}`;
+  if (stageSettings !== publishedStageSettings) {
+    publishedStageSettings = stageSettings;
+    publishStage();
+  }
   updateTrayMenu();
 }
 
@@ -492,7 +519,9 @@ function openSettingsWindow() {
       preload: path.join(__dirname, "settings-preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // The phrase list is not prose, and the textarea already opts out.
+      spellcheck: false
     }
   });
 
@@ -527,8 +556,24 @@ function updateMenuItems() {
   ];
 }
 
+// Rebuilding the menu is not free -- on Linux the panel re-reads all of it over
+// D-Bus -- and a downloading update reports progress many times a second. So it
+// is rebuilt only when something it shows has changed.
+let trayMenuKey = null;
+
 function updateTrayMenu() {
   if (!tray) return;
+
+  const launchAtLogin = launchesAtLogin();
+  const key = JSON.stringify([
+    isPaused,
+    isAlwaysOnTop,
+    launchAtLogin,
+    updater?.supported,
+    updater?.status?.state
+  ]);
+  if (key === trayMenuKey) return;
+  trayMenuKey = key;
 
   const menu = Menu.buildFromTemplate([
     {
@@ -572,9 +617,11 @@ function updateTrayMenu() {
     {
       label: "Start when I log in",
       type: "checkbox",
-      checked: launchesAtLogin(),
+      checked: launchAtLogin,
       click: (menuItem) => {
         setLaunchesAtLogin(menuItem.checked);
+        // Rebuild even if that did not take, so the tick goes back to the truth.
+        trayMenuKey = null;
         publishSettings();
       }
     },
@@ -643,8 +690,9 @@ ipcMain.on("cat:mouse-passthrough", (event, ignore) => {
 
 ipcMain.on("cat:settings-request", (event) => {
   if (BrowserWindow.fromWebContents(event.sender) !== catWindow) return;
+  // A freshly loaded renderer has been told nothing yet, the stage included.
+  publishedStageSettings = null;
   publishSettings();
-  publishStage();
 });
 
 function settingsPayload() {
@@ -723,4 +771,7 @@ app.on("window-all-closed", () => {
   if (isAutomatedTest || process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => updater?.stop());
+app.on("before-quit", () => {
+  updater?.stop();
+  store?.flush();
+});

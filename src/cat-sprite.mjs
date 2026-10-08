@@ -642,6 +642,11 @@ const ANIMATIONS = {
   happy: { fps: 6.5, poses: ["happyUp", "happyDown"] }
 };
 
+// Emotes drift a whole sprite pixel at a time, a few times a second, so they
+// are redrawn at half the motion frame rate. Every redraw is a trip through the
+// compositor, and they are up for the whole of every nap.
+export const EMOTE_FPS = 15;
+
 // Emotes are drawn unflipped, so their column is chosen per facing direction.
 const EMOTES = {
   happy: {
@@ -753,6 +758,30 @@ function maskForPose(name) {
   return mask;
 }
 
+function poseIndexAt(animation, now) {
+  return Math.floor((now / 1000) * animation.fps);
+}
+
+// When rendering `state` would next draw something different, so the renderer
+// can sleep until then rather than repeat an identical frame.
+export function nextChangeAt(state, now) {
+  const animation = ANIMATIONS[state] ?? ANIMATIONS.idle;
+  let at = Infinity;
+
+  if (animation.poses.length > 1) {
+    // The extra millisecond keeps floating-point rounding from waking the
+    // renderer a hair before the boundary, on the pose it is leaving.
+    at = ((poseIndexAt(animation, now) + 1) * 1000) / animation.fps + 1;
+  }
+
+  // On a fixed grid rather than a fixed gap from now, so a frame that arrives a
+  // little late does not push every later one back with it.
+  if (EMOTES[state]) {
+    at = Math.min(at, ((Math.floor((now * EMOTE_FPS) / 1000) + 1) * 1000) / EMOTE_FPS);
+  }
+  return at;
+}
+
 // Poses are composited once and reused, so a frame costs a single blit.
 function bakePose(name) {
   const canvas = createCanvas(SPRITE_WIDTH, SPRITE_HEIGHT);
@@ -780,9 +809,7 @@ export function createSprite({ catCanvas, emoteCanvas }) {
 
   function poseFor(state, now) {
     const animation = ANIMATIONS[state] ?? ANIMATIONS.idle;
-    const index =
-      Math.floor((now / 1000) * animation.fps) % animation.poses.length;
-    return animation.poses[index];
+    return animation.poses[poseIndexAt(animation, now) % animation.poses.length];
   }
 
   function drawEmotes(state, direction, now) {

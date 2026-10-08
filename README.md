@@ -86,7 +86,7 @@ automatic updates are needed.
 ## Development checks
 
 ```bash
-npm test                  # behavior, sprite, settings, startup, and updater tests
+npm test                  # behavior, sprite, frame scheduling, settings, startup, and updater tests
 npm run test:overlay      # transparent overlay smoke test under Xvfb
 npm run test:drag         # drag behavior under Xvfb
 npm run test:visual       # sandbox screenshot under Xvfb

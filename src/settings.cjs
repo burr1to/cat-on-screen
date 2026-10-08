@@ -82,9 +82,15 @@ function normalise(raw) {
   };
 }
 
-function createStore(directory) {
+// Sliders in the settings window report every step they pass through, so
+// saving is coalesced: dragging one writes the file once, not dozens of times.
+const SAVE_DELAY_MS = 400;
+
+function createStore(directory, { timers = globalThis } = {}) {
   const file = path.join(directory, "settings.json");
   let current = normalise(read());
+  let saveTimer = null;
+  let savedText = null;
 
   function read() {
     try {
@@ -95,6 +101,20 @@ function createStore(directory) {
     }
   }
 
+  function save() {
+    saveTimer = null;
+    const text = `${JSON.stringify(current, null, 2)}\n`;
+    if (text === savedText) return;
+
+    try {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(file, text);
+      savedText = text;
+    } catch (error) {
+      console.warn(`Could not save settings: ${error.message}`);
+    }
+  }
+
   return {
     file,
     get() {
@@ -102,20 +122,19 @@ function createStore(directory) {
     },
     update(patch) {
       current = normalise({ ...current, ...patch });
-
-      try {
-        fs.mkdirSync(directory, { recursive: true });
-        fs.writeFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
-      } catch (error) {
-        console.warn(`Could not save settings: ${error.message}`);
-      }
-
+      if (!saveTimer) saveTimer = timers.setTimeout(save, SAVE_DELAY_MS);
       return this.get();
     },
     reset() {
       return this.update({ ...DEFAULTS, phrases: [...DEFAULTS.phrases] });
+    },
+    // Writes anything still waiting. Called on quit.
+    flush() {
+      if (!saveTimer) return;
+      timers.clearTimeout(saveTimer);
+      save();
     }
   };
 }
 
-module.exports = { createStore, normalise, DEFAULTS, DEFAULT_PHRASES, LIMITS };
+module.exports = { createStore, normalise, DEFAULTS, DEFAULT_PHRASES, LIMITS, SAVE_DELAY_MS };

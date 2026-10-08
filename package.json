@@ -34,6 +34,9 @@
     "appId": "com.kairocat.desktop",
     "productName": "Kairo",
     "asar": true,
+    "electronLanguages": [
+      "en-US"
+    ],
     "icon": "assets/app-icon.png",
     "files": [
       "src/**/*",
