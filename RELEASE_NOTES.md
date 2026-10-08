@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.2.3 — 8 October 2026
 
 ### Fixed
 
