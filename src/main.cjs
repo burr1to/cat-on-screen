@@ -83,7 +83,7 @@ function clampRange(value, minimum, maximum) {
 }
 
 // Asking the OS for the display list is not free, and the clamp below runs on
-// every position update -- 30 times a second while Kairo is on the move. The
+// every position update -- 60 times a second while Kairo is on the move. The
 // answer only changes when a display does, and every one of those raises an
 // event that clears this.
 let cachedWorkArea = null;
@@ -149,61 +149,65 @@ let tray = null;
 let store = null;
 let isPaused = false;
 let isAlwaysOnTop = true;
-const WINDOW_MOVE_INTERVAL_MS = 1000 / 30;
 let catWindowSize = { width: 0, height: 0 };
-let pendingWindowPosition = null;
 let appliedWindowPosition = null;
-let windowMoveTimer = null;
-let lastWindowMoveAt = 0;
 
-function flushWindowPosition() {
-  windowMoveTimer = null;
-  if (!catWindow || !pendingWindowPosition) return;
-
-  const elapsed = Date.now() - lastWindowMoveAt;
-  if (elapsed < WINDOW_MOVE_INTERVAL_MS) {
-    windowMoveTimer = setTimeout(flushWindowPosition, WINDOW_MOVE_INTERVAL_MS - elapsed);
-    return;
-  }
-
-  const position = pendingWindowPosition;
-  pendingWindowPosition = null;
-
-  if (!appliedWindowPosition || position.x !== appliedWindowPosition.x || position.y !== appliedWindowPosition.y) {
-    catWindow.setPosition(position.x, position.y, false);
-    appliedWindowPosition = position;
-    lastWindowMoveAt = Date.now();
-  }
-
-  if (pendingWindowPosition && !windowMoveTimer) {
-    windowMoveTimer = setTimeout(flushWindowPosition, WINDOW_MOVE_INTERVAL_MS);
-  }
-}
-
-function requestWindowPosition(x, y) {
-  pendingWindowPosition = { x, y };
-  if (!windowMoveTimer) flushWindowPosition();
-}
-
-function setWindowPositionImmediately(x, y) {
+// The renderer has already paced these to the display. Throttling them a second
+// time here, against a different clock, held each move back a little longer than
+// the last until one was dropped.
+function moveCatWindow(x, y) {
   if (!catWindow) return;
-
-  if (windowMoveTimer) {
-    clearTimeout(windowMoveTimer);
-    windowMoveTimer = null;
-  }
-
-  pendingWindowPosition = null;
+  if (x === appliedWindowPosition?.x && y === appliedWindowPosition?.y) return;
   catWindow.setPosition(x, y, false);
   appliedWindowPosition = { x, y };
-  lastWindowMoveAt = Date.now();
+}
+
+// How the stationary overlay finds out that the pointer has reached Kairo while
+// it is letting clicks through.
+//
+// Electron can forward mouse movement to a click-through window, but on Windows
+// it does so with a system-wide low-level mouse hook. Every movement of the
+// mouse, in any app, then waited its turn on this process, and was delivered to
+// the renderer as input, which woke it for every display refresh. The cat was at
+// his most expensive exactly when the computer was in use. Asking where the
+// pointer is a few times a second costs next to nothing and holds nobody up.
+const CURSOR_POLL_MS = 40;
+const CURSOR_IDLE_POLL_MS = 150;
+const CURSOR_IDLE_AFTER_MS = 2000;
+let cursorTimer = null;
+let cursorMovedAt = 0;
+let lastCursorPoint = null;
+
+function sendCursor(point) {
+  catWindow?.webContents.send("cat:cursor", point);
+}
+
+function watchCursor() {
+  cursorTimer = null;
+  if (!catWindow) return;
+
+  const area = primaryWorkArea();
+  const cursor = screen.getCursorScreenPoint();
+  const x = cursor.x - area.x;
+  const y = cursor.y - area.y;
+
+  if (x !== lastCursorPoint?.x || y !== lastCursorPoint?.y) {
+    const isInside = (point) =>
+      point && point.x >= 0 && point.y >= 0 && point.x < area.width && point.y < area.height;
+    // Nothing on another display concerns him, beyond the pointer having left.
+    if (isInside({ x, y }) || isInside(lastCursorPoint)) sendCursor({ x, y });
+    lastCursorPoint = { x, y };
+    cursorMovedAt = Date.now();
+  }
+
+  const isIdle = Date.now() - cursorMovedAt > CURSOR_IDLE_AFTER_MS;
+  cursorTimer = setTimeout(watchCursor, isIdle ? CURSOR_IDLE_POLL_MS : CURSOR_POLL_MS);
 }
 
 function createCatWindow() {
   // Linux uses a small moving window because Wayland cannot make a transparent
-  // stage click-through. Windows supports forwarded mouse movement on an ignored
-  // window, so it uses a stationary work-area stage and avoids costly DWM native
-  // window moves.
+  // stage click-through. Windows can, so it uses a stationary work-area stage and
+  // avoids costly DWM native window moves.
   const stage = stageFor();
   const bounds = isCaptureMode
     ? { x: 0, y: 0, width: 960, height: 600 }
@@ -242,6 +246,11 @@ function createCatWindow() {
     // click-through so they cannot steal a click -- which stops Kairo being
     // clickable at all.
     focusable: isCaptureMode,
+    // Windows only, where "toolbar" just means a tool window. While the pointer is
+    // on Kairo the stage takes input, and Chromium apps (Chrome, VS Code, Discord)
+    // would then count it as an opaque window covering them and stop drawing. Tool
+    // windows are exempt from that check.
+    ...(process.platform === "win32" && !isCaptureMode ? { type: "toolbar" } : {}),
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -265,10 +274,11 @@ function createCatWindow() {
   catWindow.setMenu(null);
 
   if (usesStationaryOverlay) {
-    // Empty overlay pixels must behave as if the window did not exist. Windows
-    // can still forward mouse movement while ignoring clicks, letting the
-    // renderer turn input back on only when the pointer reaches Kairo.
-    catWindow.setIgnoreMouseEvents(true, { forward: true });
+    // Empty overlay pixels must behave as if the window did not exist. The
+    // renderer turns input back on only while the pointer is over Kairo, which it
+    // learns from watchCursor. Never pass `forward` here; see there for why.
+    catWindow.setIgnoreMouseEvents(true);
+    catWindow.webContents.once("did-finish-load", watchCursor);
   }
 
   if (!isCaptureMode && process.platform !== "win32") {
@@ -293,9 +303,8 @@ function createCatWindow() {
   });
 
   catWindow.on("closed", () => {
-    if (windowMoveTimer) clearTimeout(windowMoveTimer);
-    windowMoveTimer = null;
-    pendingWindowPosition = null;
+    clearTimeout(cursorTimer);
+    cursorTimer = null;
     catWindow = null;
   });
 
@@ -333,11 +342,12 @@ function createCatWindow() {
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const boundsBeforeMotion = catWindow.getBounds();
 
-        // In the air he must be drawn steadily, but never above 30 FPS.
+        // In the air he must be drawn steadily, but no faster than the frame
+        // gate allows on any display: 77 FPS.
         sendCommand("jump");
         await new Promise((resolve) => setTimeout(resolve, 100));
         const moving = await countFrames(700);
-        if (moving.frames < 5 || moving.frames > moving.elapsed * 0.031 + 2) {
+        if (moving.frames < 5 || moving.frames > moving.elapsed * 0.078 + 2) {
           throw new Error(`Unexpected render cadence while moving: ${JSON.stringify(moving)}`);
         }
 
@@ -348,6 +358,26 @@ function createCatWindow() {
         const still = await countFrames(1000);
         if (still.frames > 5) {
           throw new Error(`Rendered while standing still: ${JSON.stringify(still)}`);
+        }
+
+        if (usesStationaryOverlay) {
+          // Clicks must reach the desktop everywhere except on the cat himself.
+          const cat = await catWindow.webContents.executeJavaScript(
+            "(({ x, y, scale }) => ({ x, y, scale }))(window.__KAIRO_TEST__.snapshot())"
+          );
+          // Every answer is kept, not just the last: once the overlay takes input
+          // it also hears from the real pointer, which is not on the cat.
+          const answers = [];
+          ipcMain.on("cat:mouse-passthrough", (_event, ignore) => answers.push(ignore));
+          const pointAt = async (point) => {
+            sendCursor(point);
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          };
+          const body = { x: cat.x + 16 * cat.scale, y: cat.y + 20 * cat.scale };
+          await pointAt(body);
+          if (answers[0] !== false) throw new Error("the cat could not be clicked");
+          await pointAt({ x: body.x, y: 5 });
+          if (answers.at(-1) !== true) throw new Error("the overlay blocked the desktop");
         }
         sendCommand("resume");
 
@@ -364,7 +394,8 @@ function createCatWindow() {
         console.log(`Overlay smoke test passed: ${JSON.stringify(snapshot)}`);
       } catch (error) {
         console.error(`Overlay smoke test failed: ${error.message}`);
-        process.exitCode = 1;
+        // app.quit() ignores process.exitCode, so a failure would look like a pass.
+        app.exit(1);
       } finally {
         app.quit();
       }
@@ -490,7 +521,7 @@ function recentreWindow() {
   if (usesStationaryOverlay) return;
 
   const stage = stageFor();
-  setWindowPositionImmediately(
+  moveCatWindow(
     stage.origin.x + Math.round((stage.world.width - stage.window.width) / 2),
     stage.origin.y + stage.world.height - stage.window.height
   );
@@ -556,6 +587,19 @@ function updateMenuItems() {
   ];
 }
 
+// What the tray can ask him to do: [menu label, engine state]. A crouch ends in
+// a pounce.
+const ACTIONS = [
+  ["Pounce", "crouch"],
+  ["Play with yarn", "yarn"],
+  ["Get in the box", "box"],
+  ["Meow", "meow"],
+  ["Sneeze", "sneeze"],
+  ["Roll over", "roll"],
+  ["Stretch", "stretch"],
+  ["Take a nap", "sleep"]
+];
+
 // Rebuilding the menu is not free -- on Linux the panel re-reads all of it over
 // D-Bus -- and a downloading update reports progress many times a second. So it
 // is rebuilt only when something it shows has changed.
@@ -596,6 +640,14 @@ function updateTrayMenu() {
     {
       label: "Make Kairo jump",
       click: () => sendCommand("jump")
+    },
+    {
+      label: "Ask Kairo to...",
+      enabled: !isPaused,
+      submenu: ACTIONS.map(([label, action]) => ({
+        label,
+        click: () => sendCommand("do", { action })
+      }))
     },
     { type: "separator" },
     {
@@ -658,9 +710,7 @@ function createTray() {
   updateTrayMenu();
 }
 
-// Called with where the window should be, in stage coordinates. The renderer
-// may produce frames faster than the desktop window manager needs to move, so
-// requestWindowPosition coalesces them before touching the native window.
+// Called with where the window should be, in stage coordinates.
 ipcMain.on("cat:frame", (event, frame) => {
   if (event.sender !== catWindow?.webContents || isCaptureMode || usesStationaryOverlay) return;
   if (!frame || !Number.isFinite(frame.x) || !Number.isFinite(frame.y)) return;
@@ -682,13 +732,13 @@ ipcMain.on("cat:frame", (event, frame) => {
     area.y + area.height - margin
   );
 
-  requestWindowPosition(x, y);
+  moveCatWindow(x, y);
 });
 
 ipcMain.on("cat:mouse-passthrough", (event, ignore) => {
   if (event.sender !== catWindow?.webContents || !usesStationaryOverlay) return;
   if (typeof ignore !== "boolean") return;
-  catWindow.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
+  catWindow.setIgnoreMouseEvents(ignore);
 });
 
 ipcMain.on("cat:settings-request", (event) => {

@@ -23,6 +23,10 @@ it off.
   scratching behind an ear, yawning, drinking, perking up, slow blinking,
   crouching and wiggling before a pounce, chasing a bug, stretching, rolling,
   napping, jumping, and idle animations.
+- Sneezing, meowing, sitting in a cardboard box, batting a ball of yarn, and
+  pouncing at the end of a crouch.
+- **Ask Kairo to...** in the tray menu, to have him do one of these right away.
+- Pet him three times quickly and he rolls over.
 - A shake-off after landing from a throw or a real drop.
 - Speech bubbles with editable phrases and configurable timing.
 - Size, position, always-on-top, startup, and update settings.

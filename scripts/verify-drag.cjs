@@ -149,7 +149,8 @@ app.whenReady().then(async () => {
     );
   } catch (error) {
     console.error(`Drag test failed: ${error.message}`);
-    process.exitCode = 1;
+    // app.quit() ignores process.exitCode, so a failure would look like a pass.
+    app.exit(1);
   } finally {
     app.quit();
   }

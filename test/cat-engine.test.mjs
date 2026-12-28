@@ -92,6 +92,10 @@ test("idle behaviours are reachable and none of them drift the cat", () => {
     "sleep",
     "walk",
     "run",
+    "sneeze",
+    "yarn",
+    "box",
+    "meow",
     "jump"
   ]) {
     assert.ok(seen.has(state), `behaviour "${state}" is never chosen`);
@@ -311,4 +315,35 @@ test("a still cat's next event is his next decision or speech, whichever is firs
   happy.pet(1000);
   happy.nextDecisionAt = 0;
   assert.equal(happy.nextEventAt(), happy.happyUntil);
+});
+
+test("a crouch ends in a pounce", () => {
+  const engine = new CatEngine({ width: 1920, height: 1040, random: () => 0.5 });
+  engine.perform("crouch", 0);
+  engine.step(1 / 60, engine.nextDecisionAt);
+
+  assert.equal(engine.state, "jump");
+  assert.equal(engine.onGround, false);
+});
+
+test("he does what he is asked, unless he is paused or in the air", () => {
+  const engine = new CatEngine({ width: 900, height: 600, random: () => 0.5 });
+  assert.equal(engine.perform("box", 1000), true);
+  assert.equal(engine.state, "box");
+  assert.ok(engine.nextDecisionAt > 1000);
+  assert.equal(engine.perform("fly", 1000), false);
+
+  engine.pause();
+  assert.equal(engine.perform("yarn", 2000), false);
+  assert.equal(engine.state, "idle");
+});
+
+test("a third quick pet rolls him over, and slow pets never do", () => {
+  const engine = new CatEngine({ width: 900, height: 600, random: () => 0.5 });
+  for (const now of [0, 3000, 6000]) engine.pet(now);
+  assert.equal(engine.state, "happy");
+
+  engine.pet(6500);
+  engine.pet(7000);
+  assert.equal(engine.state, "roll");
 });

@@ -96,7 +96,11 @@ test("each engine state has an animation, and the cat always reaches the floor",
     "jump",
     "fall",
     "drag",
-    "happy"
+    "happy",
+    "sneeze",
+    "meow",
+    "box",
+    "yarn"
   ];
 
   for (const state of states) {
@@ -121,7 +125,12 @@ test("each engine state has an animation, and the cat always reaches the floor",
     "drinkDown",
     "yawnStart",
     "scratchUp",
-    "chaseWatch"
+    "chaseWatch",
+    "sneezeBurst",
+    "meowOpen",
+    "boxSit",
+    "boxPeek",
+    "yarnReady"
   ];
 
   for (const name of grounded) {

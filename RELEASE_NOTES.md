@@ -1,5 +1,36 @@
 # Release notes
 
+## Unreleased
+
+### Added
+
+- Kairo sneezes, meows, gets into a cardboard box and bats a ball of yarn
+  about.
+- His crouch now ends in a pounce.
+- Pet him three times quickly and he rolls over.
+- **Ask Kairo to...** in the tray menu makes him pounce, play, get in the box,
+  meow, sneeze, roll over, stretch or nap on request.
+
+### Fixed
+
+- Moving the mouse on Windows no longer runs through Kairo. To notice the
+  pointer reaching him, the overlay used a system-wide mouse hook that every
+  mouse movement in every app had to pass through, and that woke the overlay for
+  each display refresh. It now checks where the pointer is a few times a second.
+- Walking, running, jumping and dragging are smooth. At 60 Hz about one frame in
+  six came too early or too late, because the 30 FPS limit was thrown off by
+  tiny errors in display timing. Frames are now evenly spaced, at about 60 FPS
+  on any display.
+- On Linux, window moves are no longer throttled a second time, which dropped
+  one every few seconds.
+- Chrome, VS Code and other Chromium apps no longer risk freezing on Windows
+  while the pointer is on Kairo.
+
+### Changed
+
+- Kairo uses more processor time than 0.2.3 while he is moving, since he is
+  drawn twice as often. Standing still costs the same as before.
+
 ## 0.2.3 — 8 October 2026
 
 ### Fixed

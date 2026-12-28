@@ -29,7 +29,12 @@ const PALETTE = {
   C: "#5b8bd0", // collar, lit edge
   y: "#d9a63c", // bell
   Y: "#f2cf73", // bell, lit edge
-  t: "#c0757f" // tongue
+  t: "#c0757f", // tongue
+  k: "#6b4a2b", // cardboard edge
+  d: "#b98a55", // cardboard
+  D: "#d4a870", // cardboard, lit flap
+  r: "#8f2f45", // yarn, strand
+  R: "#cf5c72" // yarn
 };
 
 // Rows are written left to right, facing right. "." is transparent.
@@ -167,6 +172,30 @@ const PARTS = {
 
   // Something small and irritating for him to chase.
   bug: [".l.l.", "..o..", ".l.l."],
+
+  // Drawn over a sitting head, so only what clears the rim shows.
+  box: [
+    "kkkkkkkkkkkkkkkkkkkkkk",
+    "kDDDDDDDDDDDDDDDDDDDDk",
+    "kkkkkkkkkkkkkkkkkkkkkk",
+    "kddddddddddddddddddddk",
+    "kddddddddddddddddddddk",
+    "kddddddddkkkkddddddddk",
+    "kddddddddddddddddddddk",
+    "kddddddddddddddddddddk",
+    "kddddddddddddddddddddk",
+    "kkkkkkkkkkkkkkkkkkkkkk"
+  ],
+
+  // Two windings of the same ball, so it looks like it is turning.
+  yarn: [".rrrr.", "rRRrRr", "rRrRRr", "rrRRrr", "rRRrRr", ".rrrr."],
+  yarnTurn: [".rrrr.", "rRrRRr", "rRRrRr", "rrrRRr", "rRrrRr", ".rrrr."],
+
+  // A front leg held out sideways, pale at the tip so it reads against his chest.
+  batPaw: ["oooooo.", "ommlllo", "ommlllo", "oooooo."],
+
+  // What comes out of a sneeze.
+  puff: ["l.l", "..l", "l..", ".l."],
 
   heart: [".h.h.", "hhhhh", ".hhh.", "..h.."],
   zed: ["zzzz", "...z", "..z.", ".z..", "zzzz"]
@@ -596,6 +625,77 @@ const POSES = {
     ["eyesOpen", 18, 6]
   ],
 
+  // Head goes back, then snaps down.
+  sneezeBuild: [
+    ["tailMid", 0, 8],
+    ["body", 6, 9],
+    ["leg", 9, 20],
+    ["leg", 17, 20],
+    ["head", 16, 0],
+    ["eyesLine", 18, 7]
+  ],
+  sneezeBurst: [
+    ["tailUp", 0, 5],
+    ["body", 6, 10],
+    ["leg", 9, 20],
+    ["leg", 17, 20],
+    ["head", 15, 5],
+    ["eyesArch", 17, 12],
+    ["mouthOpen", 20, 15],
+    ["puff", 29, 16]
+  ],
+
+  meowOpen: [
+    ["tailUp", 0, 5],
+    ["body", 6, 9],
+    ["leg", 9, 20],
+    ["leg", 17, 20],
+    ["head", 16, 1],
+    ["eyesArch", 18, 8],
+    ["mouthOpen", 21, 11]
+  ],
+
+  // In a box, because it was there.
+  boxSit: [
+    ["head", 11, 1],
+    ["eyesOpen", 13, 7],
+    ["box", 7, 14],
+    ["legTuck", 9, 13],
+    ["legTuck", 24, 13]
+  ],
+  boxPeek: [
+    ["head", 11, 5],
+    ["eyesOpen", 13, 11],
+    ["box", 7, 14]
+  ],
+  boxBlink: [
+    ["head", 11, 1],
+    ["eyesArch", 13, 8],
+    ["box", 7, 14],
+    ["legTuck", 9, 13],
+    ["legTuck", 24, 13]
+  ],
+
+  // Batting a ball of yarn about.
+  yarnReady: [
+    ["tailLow", 2, 18],
+    ["bodySit", 9, 9],
+    ["legTuck", 20, 22],
+    ["head", 16, 3],
+    ["eyesOpen", 18, 9],
+    ["yarn", 26, 18],
+    ["batPaw", 19, 16]
+  ],
+  yarnBat: [
+    ["tailLow", 2, 19],
+    ["bodySit", 9, 9],
+    ["legTuck", 20, 22],
+    ["head", 16, 4],
+    ["eyesOpen", 18, 10],
+    ["yarnTurn", 26, 18],
+    ["batPaw", 21, 19]
+  ],
+
   happyUp: [
     ["tailUp", 0, 3],
     ["body", 6, 8],
@@ -636,6 +736,10 @@ const ANIMATIONS = {
   scratch: { fps: 7, poses: ["scratchUp", "scratchDown"] },
   chase: { fps: 3, poses: ["chaseWatch", "chaseWiggle", "chaseWatch", "chasePounce"] },
   lick: { fps: 3.6, poses: ["lickA", "lickB"] },
+  sneeze: { fps: 4, poses: ["stand", "sneezeBuild", "sneezeBuild", "sneezeBurst", "stand", "standBlink"] },
+  meow: { fps: 2.4, poses: ["meowOpen", "meowOpen", "standArch"] },
+  box: { fps: 1.1, poses: ["boxSit", "boxSit", "boxBlink", "boxSit", "boxPeek", "boxPeek"] },
+  yarn: { fps: 3.2, poses: ["yarnReady", "yarnBat"] },
   jump: { fps: 1, poses: ["jump"] },
   fall: { fps: 1, poses: ["fall"] },
   drag: { fps: 2.6, poses: ["dragA", "dragB"] },

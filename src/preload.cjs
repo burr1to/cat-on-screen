@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld("desktopPet", {
     ipcRenderer.on("cat:stage", listener);
     return () => ipcRenderer.removeListener("cat:stage", listener);
   },
+  // Where the pointer is, in window coordinates, while clicks pass through.
+  onCursor(callback) {
+    const listener = (_event, point) => callback(point);
+    ipcRenderer.on("cat:cursor", listener);
+    return () => ipcRenderer.removeListener("cat:cursor", listener);
+  },
   onCommand(callback) {
     const listener = (_event, message) => callback(message);
     ipcRenderer.on("cat:command", listener);

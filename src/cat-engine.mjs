@@ -17,8 +17,38 @@ const DEFAULTS = Object.freeze({
   speechHoldMs: 3800
 });
 
-// The longest single physics step. He is drawn, and so stepped, only 30 times
-// a second, so each frame is split into steps of at most this length and a jump
+// What he does when left to himself: [state, weight in percent, shortest ms,
+// longest ms]. Whatever is left over is a jump.
+const BEHAVIOURS = [
+  ["idle", 5, 1400, 3000],
+  ["sit", 4, 2400, 5000],
+  ["loaf", 4, 3500, 7000],
+  ["groom", 3, 1900, 3400],
+  ["lick", 3, 2200, 3800],
+  ["knead", 3, 2400, 4200],
+  ["scratch", 3, 1600, 2600],
+  ["yawn", 3, 1800, 2600],
+  ["drink", 2, 2200, 3600],
+  ["perk", 3, 1400, 2600],
+  ["blink", 3, 1800, 3000],
+  ["crouch", 3, 1600, 2800],
+  ["chase", 3, 3000, 5000],
+  ["roll", 3, 2600, 4400],
+  ["stretch", 2, 1300, 2100],
+  ["sleep", 8, 4500, 8500],
+  ["sneeze", 2, 1500, 1500],
+  ["yarn", 3, 3000, 5500],
+  ["box", 3, 5000, 9000],
+  ["meow", 2, 1300, 1900],
+  ["walk", 20, 2600, 5200],
+  ["run", 11, 1600, 3200]
+];
+
+// Three pets inside this window and he rolls over for more.
+const PET_STREAK_MS = 2500;
+
+// The longest single physics step. He is drawn, and so stepped, at whatever
+// rate suits the display, so each frame is split into steps of at most this length and a jump
 // or throw arcs the same however often the screen is updated.
 const PHYSICS_STEP = 1 / 120;
 
@@ -47,6 +77,7 @@ export class CatEngine {
     this.nextDecisionAt = now + 900;
     this.happyUntil = 0;
     this.shakeOnLand = false;
+    this.recentPets = [];
 
     // { text, until } while a speech bubble is showing, otherwise null.
     this.speech = null;
@@ -109,6 +140,8 @@ export class CatEngine {
       this.state === "roll" ||
       this.state === "shake" ||
       this.state === "yawn" ||
+      this.state === "sneeze" ||
+      this.state === "meow" ||
       this.state === "drink"
     ) {
       this.nextSpeechAt = now + 2000;
@@ -172,11 +205,41 @@ export class CatEngine {
 
   pet(now) {
     if (this.paused) return;
-    this.state = "happy";
     this.vx = 0;
-    this.happyUntil = now + 1250;
-    this.nextDecisionAt = this.happyUntil + 400;
+    this.recentPets = [...this.recentPets.filter((at) => now - at < PET_STREAK_MS), now];
+
+    if (this.recentPets.length >= 3 && this.onGround) {
+      this.recentPets = [];
+      this.perform("roll", now);
+    } else {
+      this.state = "happy";
+      this.happyUntil = now + 1250;
+      this.nextDecisionAt = this.happyUntil + 400;
+    }
     if (this.speechConfig.enabled) this.sayRandom(now);
+  }
+
+  // Starts one of BEHAVIOURS, whether he chose it or was asked to.
+  perform(name, now) {
+    const behaviour = BEHAVIOURS.find(([state]) => state === name);
+    if (!behaviour || this.paused || this.dragging || !this.onGround) return false;
+
+    const [state, , shortest, longest] = behaviour;
+    this.state = state;
+    this.vx = 0;
+    this.vy = 0;
+    this.happyUntil = 0;
+    this.nextDecisionAt = now + range(this.random, shortest, longest);
+    if (state === "meow" && this.speechConfig.enabled) this.say("Meow!", now);
+    return true;
+  }
+
+  // The leap a crouch has been winding up to: longer and lower than a jump.
+  pounce(now) {
+    if (!this.jump(now)) return false;
+    this.vx = this.direction * this.options.runSpeed * 1.5;
+    this.vy = -this.options.jumpSpeed * 0.7;
+    return true;
   }
 
   beginDrag(pointerX, pointerY, now) {
@@ -322,73 +385,25 @@ export class CatEngine {
       }
     }
 
-    if (now >= this.nextDecisionAt) this.chooseNextBehavior(now);
+    if (now < this.nextDecisionAt) return;
+    if (this.state === "crouch") this.pounce(now);
+    else this.chooseNextBehavior(now);
   }
 
   chooseNextBehavior(now) {
-    const roll = this.random();
+    let remaining = this.random() * 100;
+    const chosen = BEHAVIOURS.find(([, weight]) => (remaining -= weight) < 0)?.[0];
     this.vx = 0;
     this.vy = 0;
 
-    if (roll < 0.05) {
-      this.state = "idle";
-      this.nextDecisionAt = now + range(this.random, 1400, 3000);
-    } else if (roll < 0.09) {
-      this.state = "sit";
-      this.nextDecisionAt = now + range(this.random, 2400, 5000);
-    } else if (roll < 0.13) {
-      this.state = "loaf";
-      this.nextDecisionAt = now + range(this.random, 3500, 7000);
-    } else if (roll < 0.16) {
-      this.state = "groom";
-      this.nextDecisionAt = now + range(this.random, 1900, 3400);
-    } else if (roll < 0.19) {
-      this.state = "lick";
-      this.nextDecisionAt = now + range(this.random, 2200, 3800);
-    } else if (roll < 0.22) {
-      this.state = "knead";
-      this.nextDecisionAt = now + range(this.random, 2400, 4200);
-    } else if (roll < 0.25) {
-      this.state = "scratch";
-      this.nextDecisionAt = now + range(this.random, 1600, 2600);
-    } else if (roll < 0.28) {
-      this.state = "yawn";
-      this.nextDecisionAt = now + range(this.random, 1800, 2600);
-    } else if (roll < 0.30) {
-      this.state = "drink";
-      this.nextDecisionAt = now + range(this.random, 2200, 3600);
-    } else if (roll < 0.33) {
-      this.state = "perk";
-      this.nextDecisionAt = now + range(this.random, 1400, 2600);
-    } else if (roll < 0.36) {
-      this.state = "blink";
-      this.nextDecisionAt = now + range(this.random, 1800, 3000);
-    } else if (roll < 0.39) {
-      this.state = "crouch";
-      this.nextDecisionAt = now + range(this.random, 1600, 2800);
-    } else if (roll < 0.42) {
-      this.state = "chase";
-      this.nextDecisionAt = now + range(this.random, 3000, 5000);
-    } else if (roll < 0.45) {
-      this.state = "roll";
-      this.nextDecisionAt = now + range(this.random, 2600, 4400);
-    } else if (roll < 0.47) {
-      this.state = "stretch";
-      this.nextDecisionAt = now + range(this.random, 1300, 2100);
-    } else if (roll < 0.55) {
-      this.state = "sleep";
-      this.nextDecisionAt = now + range(this.random, 4500, 8500);
-    } else if (roll < 0.85) {
-      this.state = "walk";
-      if (this.random() < 0.3) this.direction *= -1;
-      this.nextDecisionAt = now + range(this.random, 2600, 5200);
-    } else if (roll < 0.96) {
-      this.state = "run";
-      if (this.random() < 0.2) this.direction *= -1;
-      this.nextDecisionAt = now + range(this.random, 1600, 3200);
-    } else {
+    if (!chosen) {
       this.jump(now);
+      return;
     }
+
+    if (chosen === "walk" && this.random() < 0.3) this.direction *= -1;
+    if (chosen === "run" && this.random() < 0.2) this.direction *= -1;
+    this.perform(chosen, now);
   }
 }
 

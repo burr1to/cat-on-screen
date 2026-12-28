@@ -203,11 +203,12 @@ function updateBubble() {
   lastBubbleTransform = transform;
 }
 
-// Cap all visual writes, including transforms on the Windows transparent stage,
-// at 30 FPS -- and skip frames entirely while nothing would change. Anything
-// outside the loop that changes what should be on screen calls wake().
+// Keep all visual writes, including transforms on the Windows transparent stage,
+// to about 60 FPS on any display -- and skip frames entirely while nothing would
+// change. Anything outside the loop that changes what should be on screen calls
+// wake().
 const { wake } = createFrameLoop({
-  fps: 30,
+  fps: 60,
   render(now) {
     const elapsed = (now - previousTime) / 1000;
     previousTime = now;
@@ -289,14 +290,18 @@ function syncMousePassthrough() {
   setMousePassthrough(!hitsCatAt(lastMousePoint.x, lastMousePoint.y));
 }
 
-// With `forward: true`, Windows continues to deliver mouse movement while the
-// overlay ignores clicks. That lets only Kairo's painted pixels become
-// interactive; the rest of the work area remains the user's desktop.
-document.addEventListener("mousemove", (event) => {
+// Only Kairo's painted pixels are interactive; the rest of the work area remains
+// the user's desktop. While clicks pass through, the window is sent no mouse
+// input at all, so the main process says where the pointer is. Once it is over
+// him real mouse events arrive, and the moment it leaves is seen here at once.
+function trackMouse(x, y) {
   if (!stage.full) return;
-  lastMousePoint = { x: event.clientX, y: event.clientY };
+  lastMousePoint = { x, y };
   syncMousePassthrough();
-});
+}
+
+document.addEventListener("mousemove", (event) => trackMouse(event.clientX, event.clientY));
+window.desktopPet?.onCursor(({ x, y }) => trackMouse(x, y));
 
 catElement.addEventListener("pointerdown", (event) => {
   if (!hitsCat(event)) return;
@@ -411,13 +416,14 @@ window.desktopPet?.onSettings((settings) => {
   wake();
 });
 
-window.desktopPet?.onCommand(({ command }) => {
+window.desktopPet?.onCommand(({ command, action }) => {
   const now = performance.now();
 
   if (command === "pause") engine.pause();
   if (command === "resume") engine.resume(now);
   if (command === "reset") engine.reset(now);
   if (command === "jump") engine.jump(now);
+  if (command === "do") engine.perform(action, now);
   wake();
 });
 
